@@ -409,4 +409,345 @@
       card.style.setProperty("--bgc", col.bg);
 
       const editBtn = document.createElement("button");
-      editBtn.className =
+      editBtn.className = "user-edit-btn";
+      editBtn.textContent = "✏️";
+      editBtn.addEventListener("click", e => { e.stopPropagation(); openUserModal(u); });
+
+      const av = document.createElement("div"); av.className = "user-avatar"; av.textContent = u.icon;
+      const nm = document.createElement("div"); nm.className = "user-name"; nm.textContent = u.name;
+      const st = document.createElement("div"); st.className = "user-stars"; st.textContent = "⭐ " + u.stars;
+
+      card.append(editBtn, av, nm, st);
+      card.addEventListener("click", () => { sfxClick(); curUser = u; renderTitle(); show("scr-title"); });
+      grid.appendChild(card);
+    });
+    if (state.users.length < 4) {
+      const add = document.createElement("div");
+      add.className = "user-card user-add";
+      add.innerHTML = "<div style='font-size:44px'>＋</div><div>ついか</div>";
+      add.addEventListener("click", () => { sfxClick(); openUserModal(null); });
+      grid.appendChild(add);
+    }
+  }
+
+  function openUserModal(u) {
+    editId = u ? u.id : null;
+    editIcon = u ? u.icon : ICONS[state.users.length % ICONS.length];
+    editColor = u ? u.color : state.users.length % COLORS.length;
+    $("modal-title").textContent = u ? "ユーザーへんしゅう" : "あたらしい ユーザー";
+    $("inp-name").value = u ? u.name : "";
+    $("btn-user-del").style.visibility = (u && state.users.length > 1) ? "visible" : "hidden";
+
+    const pi = $("pick-icons"); pi.innerHTML = "";
+    ICONS.forEach(ic => {
+      const b = document.createElement("button"); b.className = "pick" + (ic===editIcon?" on":"");
+      b.textContent = ic;
+      b.addEventListener("click", () => {
+        editIcon = ic; pi.querySelectorAll(".pick").forEach(x=>x.classList.remove("on")); b.classList.add("on");
+      });
+      pi.appendChild(b);
+    });
+    const pc = $("pick-colors"); pc.innerHTML = "";
+    COLORS.forEach((c,idx) => {
+      const b = document.createElement("button"); b.className = "cpick" + (idx===editColor?" on":"");
+      b.style.background = c.main;
+      b.addEventListener("click", () => {
+        editColor = idx; pc.querySelectorAll(".cpick").forEach(x=>x.classList.remove("on")); b.classList.add("on");
+      });
+      pc.appendChild(b);
+    });
+    $("modal-user").classList.add("open");
+  }
+
+  function saveUserModal() {
+    const name = $("inp-name").value.trim() || "プレイヤー";
+    if (editId) {
+      const u = state.users.find(x=>x.id===editId);
+      if (u) { u.name = name; u.icon = editIcon; u.color = editColor; }
+    } else if (state.users.length < 4) {
+      state.users.push({id:"u"+Date.now(),name,icon:editIcon,color:editColor,stars:0,level:"normal",op:"mix",mode:"10q",hint:true,bests:{}});
+    }
+    saveState(); $("modal-user").classList.remove("open"); renderUsers();
+  }
+
+  /* Title */
+  function bestKey(u) { return `${u.mode}_${u.level}_${u.op}`; }
+  function renderTitle() {
+    if (!curUser) return;
+    $("title-user-info").textContent = `${curUser.icon} ${curUser.name}（⭐ ${curUser.stars}）`;
+
+    const lr = $("level-row"); lr.innerHTML = "";
+    LEVELS.forEach(l => {
+      const b = document.createElement("button");
+      b.className = "chip" + (l.id==="master"?" master":"") + (curUser.level===l.id?" on":"");
+      b.innerHTML = `${l.label}<small>${l.sub}</small>`;
+      b.addEventListener("click", () => { sfxClick(); curUser.level = l.id; saveState(); renderTitle(); });
+      lr.appendChild(b);
+    });
+
+    const opr = $("op-row"); opr.innerHTML = "";
+    OPS.forEach(o => {
+      const b = document.createElement("button");
+      b.className = "chip" + (curUser.op===o.id?" on":"");
+      b.textContent = o.label;
+      b.disabled = (curUser.level==="count" || curUser.level==="easy");
+      b.style.opacity = b.disabled ? .45 : 1;
+      b.addEventListener("click", () => { sfxClick(); curUser.op = o.id; saveState(); renderTitle(); });
+      opr.appendChild(b);
+    });
+
+    const mr = $("mode-row"); mr.innerHTML = "";
+    MODES.forEach(m => {
+      const b = document.createElement("button");
+      b.className = "chip" + (curUser.mode===m.id?" on":"");
+      b.textContent = m.label;
+      b.addEventListener("click", () => { sfxClick(); curUser.mode = m.id; saveState(); renderTitle(); });
+      mr.appendChild(b);
+    });
+
+    $("btn-hint-toggle").textContent = curUser.hint ? "💡 ヒント ON" : "💡 ヒント OFF";
+    $("penalty-note").textContent = curUser.mode === "10q" ? "" : "⚠️ まちがえると -3びょう！";
+
+    const bv = curUser.bests[bestKey(curUser)];
+    if (curUser.mode === "10q") {
+      $("best-box").textContent = bv ? `🏆 ベストタイム：${bv.toFixed(1)}びょう` : "ベスト：まだ なし";
+    } else {
+      $("best-box").textContent = bv ? `🏆 さいこう：${bv}もん` : "ベスト：まだ なし";
+    }
+  }
+
+  /* Questions */
+  function makeQuestion(level, op) {
+    if (level === "count") {
+      const n = rand(1, 10), e = COUNT_EMOS[rand(0, COUNT_EMOS.length-1)];
+      return {text: "いくつ？", hint: e.repeat(n), ans: n};
+    }
+    if (level === "easy") {
+      const a = rand(1, 5), b = rand(1, 5), e = COUNT_EMOS[rand(0, COUNT_EMOS.length-1)];
+      return {text: `${a} ＋ ${b} ＝`, hint: curUser.hint ? `${e.repeat(a)}　${e.repeat(b)}` : "", ans: a+b};
+    }
+    const useSub = (op === "sub") || (op === "mix" && Math.random() < 0.5);
+    if (level === "normal") {
+      if (!useSub) {
+        const a = rand(1, 9), b = rand(1, 10-a), e = "●";
+        return {text: `${a} ＋ ${b} ＝`, hint: curUser.hint ? `${e.repeat(a)}　${e.repeat(b)}` : "", ans: a+b};
+      } else {
+        const a = rand(2, 10), b = rand(1, a-1);
+        return {text: `${a} － ${b} ＝`, hint: curUser.hint ? "●".repeat(a) : "", ans: a-b};
+      }
+    }
+    if (level === "challenge") {
+      if (!useSub) {
+        const a = rand(2, 9), b = rand(11-a, 9);
+        return {text: `${a} ＋ ${b} ＝`, hint: "", ans: a+b};
+      } else {
+        const a = rand(11, 18), b = rand((a-10)+1, 9);
+        return {text: `${a} － ${b} ＝`, hint: "", ans: a-b};
+      }
+    }
+    // master
+    if (!useSub) {
+      const a = rand(14, 69), b = rand(12, Math.min(49, 99-a));
+      return {text: `${a} ＋ ${b} ＝`, hint: "", ans: a+b};
+    } else {
+      const a = rand(31, 98), b = rand(12, a-10);
+      return {text: `${a} － ${b} ＝`, hint: "", ans: a-b};
+    }
+  }
+
+  /* Game Loop */
+  function startGame() {
+    sfxClick();
+    const limit = curUser.mode === "30s" ? 30 : curUser.mode === "60s" ? 60 : 0;
+    game = {
+      level: curUser.level, op: curUser.op, mode: curUser.mode, limit,
+      remain: limit, elapsed: 0, startMs: performance.now(),
+      solved: 0, streak: 0, bonus: 0, input: "", locked: false, q: null
+    };
+    lastBeepSec = -1;
+    const isMaster = game.level === "master";
+    $("q-panel").classList.toggle("master-mode", isMaster);
+    $("q-badge").className = "badge" + (isMaster ? " master" : "");
+    $("q-badge").textContent = LEVELS.find(l=>l.id===game.level).label;
+    $("hud-star").textContent = `⭐ ${curUser.stars}`;
+    show("scr-play");
+    nextQ();
+    clearInterval(timerId);
+    timerId = setInterval(tick, 100);
+  }
+
+  function tick() {
+    if (!game) return;
+    if (game.mode === "10q") {
+      game.elapsed = (performance.now() - game.startMs) / 1000;
+      $("hud-timer").className = "hud-pill";
+      $("hud-timer").textContent = `⏱️ ${game.elapsed.toFixed(1)}びょう`;
+    } else {
+      game.remain -= 0.1;
+      if (game.remain <= 0) { game.remain = 0; finishGame(); return; }
+      const tEl = $("hud-timer");
+      tEl.textContent = `⏱️ ${game.remain.toFixed(1)}びょう`;
+      if (game.remain <= 10) {
+        tEl.classList.add("timer-danger");
+        const sec = Math.ceil(game.remain);
+        if (sec !== lastBeepSec) { lastBeepSec = sec; sfxTick(); }
+      } else {
+        tEl.classList.remove("timer-danger");
+      }
+    }
+  }
+
+  function nextQ() {
+    game.q = makeQuestion(game.level, game.op);
+    game.input = ""; game.locked = false;
+    $("q-hint").textContent = game.q.hint;
+    $("q-text").textContent = game.q.text;
+    $("q-input").className = "answer-box";
+    $("q-input").textContent = "?";
+    $("hud-prog").textContent = game.mode === "10q" ? `${Math.min(game.solved+1,10)} / 10` : `せいかい ${game.solved}もん`;
+    if (game.streak >= 3) {
+      $("q-combo").style.display = "inline-block";
+      $("q-combo").textContent = `🔥 ${game.streak}れんぞく！`;
+      document.body.classList.add("fever");
+    } else {
+      $("q-combo").style.display = "none";
+      document.body.classList.remove("fever");
+    }
+  }
+
+  function showPenaltyPop() {
+    const p = document.createElement("div");
+    p.className = "penalty-pop";
+    p.textContent = "-3びょう！";
+    $("hud-timer").appendChild(p);
+    setTimeout(()=>p.remove(), 950);
+  }
+
+  function checkAnswer() {
+    if (!game || game.locked || game.input === "") return;
+    const val = Number(game.input);
+    const box = $("q-input");
+    if (val === game.q.ans) {
+      game.locked = true;
+      game.solved++;
+      game.streak++;
+      if (game.streak >= 3) game.bonus += 1;
+      box.className = "answer-box ok";
+      sfxOk();
+      setTimeout(() => {
+        if (!game) return;
+        if (game.mode === "10q" && game.solved >= 10) finishGame();
+        else nextQ();
+      }, 170);
+    } else {
+      game.streak = 0;
+      $("q-combo").style.display = "none";
+      document.body.classList.remove("fever");
+      box.className = "answer-box ng";
+      sfxNg();
+      if (game.mode !== "10q") {
+        game.remain = Math.max(0, game.remain - 3);
+        showPenaltyPop();
+        if (game.remain <= 0) { finishGame(); return; }
+      }
+      setTimeout(() => {
+        if (!game) return;
+        game.input = "";
+        box.className = "answer-box";
+        box.textContent = "?";
+      }, 260);
+    }
+  }
+
+  function pressKey(k) {
+    if (!game || game.locked) return;
+    if (k === "del") {
+      game.input = game.input.slice(0,-1);
+      $("q-input").textContent = game.input || "?";
+      return;
+    }
+    if (k === "ok") { checkAnswer(); return; }
+    if (game.input.length >= 2) return;
+    game.input += k;
+    $("q-input").textContent = game.input;
+    const targetLen = String(game.q.ans).length;
+    if (game.input.length === targetLen) checkAnswer();
+  }
+
+  function finishGame() {
+    clearInterval(timerId);
+    const g = game; game = null;
+    sfxFanfare();
+
+    const prevStars = curUser.stars;
+    const prevUnlocked = STICKERS.filter(s=>prevStars>=s.s).length;
+    let earned = g.solved + Math.min(g.bonus, 10) + (g.level==="master" ? 5 : 0);
+    curUser.stars += earned;
+
+    const bk = `${g.mode}_${g.level}_${g.op}`;
+    let isNew = false;
+    if (g.mode === "10q") {
+      const t = Number(g.elapsed.toFixed(1));
+      if (!curUser.bests[bk] || t < curUser.bests[bk]) { curUser.bests[bk] = t; isNew = true; }
+      $("res-label").textContent = "クリアタイム";
+      $("res-score").textContent = `${t.toFixed(1)}びょう`;
+      $("res-sub").textContent = `10もん クリア！`;
+    } else {
+      if (!curUser.bests[bk] || g.solved > curUser.bests[bk]) { curUser.bests[bk] = g.solved; isNew = true; }
+      $("res-label").textContent = g.mode==="30s" ? "30びょうアタック" : "60びょうアタック";
+      $("res-score").textContent = `${g.solved}もん`;
+      $("res-sub").textContent = `ベスト：${curUser.bests[bk]}もん`;
+    }
+    saveState();
+
+    const nowUnlocked = STICKERS.filter(s=>curUser.stars>=s.s).length;
+    $("res-new").style.display = isNew ? "inline-block" : "none";
+    $("res-stars").textContent = `+${earned}★`;
+    $("res-unlock").textContent = nowUnlocked > prevUnlocked ? `🎁 シールを ${nowUnlocked-prevUnlocked}まい ゲット！` : `ごうけい ⭐ ${curUser.stars}`;
+    show("scr-result");
+  }
+
+  /* Stickers */
+  function renderStickers() {
+    $("sticker-title").textContent = `📒 ${curUser.name}の シールずかん`;
+    $("sticker-stars").textContent = `⭐ ${curUser.stars}`;
+    const g = $("sticker-grid"); g.innerHTML = "";
+    STICKERS.forEach(s => {
+      const ok = curUser.stars >= s.s;
+      const d = document.createElement("div");
+      d.className = "sticker" + (ok ? "" : " locked");
+      d.innerHTML = `<div class="emo">${ok ? s.e : "❔"}</div><div class="lbl">${ok ? s.n : `⭐${s.s}で解放`}</div>`;
+      if (ok) d.addEventListener("click", () => {
+        sfxOk(); d.classList.remove("bounce"); void d.offsetWidth; d.classList.add("bounce");
+      });
+      g.appendChild(d);
+    });
+  }
+
+  /* Events */
+  const toggleSound = () => { state.sound = !state.sound; saveState(); syncSoundBtns(); toast(state.sound?"おとON":"おとOFF"); };
+  $("btn-sound-u").addEventListener("click", toggleSound);
+  $("btn-sound-t").addEventListener("click", toggleSound);
+  $("btn-change-user").addEventListener("click", () => { sfxClick(); renderUsers(); show("scr-users"); });
+  $("btn-hint-toggle").addEventListener("click", () => { sfxClick(); curUser.hint = !curUser.hint; saveState(); renderTitle(); });
+  $("btn-start").addEventListener("click", startGame);
+  $("btn-quit").addEventListener("click", () => { clearInterval(timerId); game = null; renderTitle(); show("scr-title"); });
+  $("btn-retry").addEventListener("click", startGame);
+  $("btn-to-title").addEventListener("click", () => { sfxClick(); renderTitle(); show("scr-title"); });
+  $("btn-open-stickers").addEventListener("click", () => { sfxClick(); renderStickers(); show("scr-stickers"); });
+  $("btn-close-stickers").addEventListener("click", () => { sfxClick(); show("scr-title"); });
+  $("btn-user-cancel").addEventListener("click", () => $("modal-user").classList.remove("open"));
+  $("btn-user-save").addEventListener("click", saveUserModal);
+  $("btn-user-del").addEventListener("click", () => {
+    if (!editId || state.users.length <= 1) return;
+    state.users = state.users.filter(u=>u.id!==editId);
+    saveState(); $("modal-user").classList.remove("open"); renderUsers();
+  });
+  document.querySelectorAll(".key").forEach(b => b.addEventListener("click", () => pressKey(b.dataset.k)));
+
+  syncSoundBtns();
+  renderUsers();
+})();
+</script>
+</body>
+</html>
